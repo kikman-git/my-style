@@ -7,6 +7,7 @@ A personal hairstyle and eyewear fitting room built around the supplied smiling 
 - Six complete photographic hair-and-glasses looks, each with front, three-quarter, side and back views. The original smiling facial features are restored in front; frames and temple arms are rendered inside the AI photographs at the other angles.
 - 65 eyewear options across 16 shapes and four finishes, plus eight hair colors and three lens tints for photographic overlay previews.
 - Per-hairstyle after-shower routines, local saved looks, and PNG exports.
+- A barber sheet (オーダーシート) for every hairstyle: the front, side and back photos with a Japanese cut specification per zone, a do-not list and requests, with English notes that can be hidden and a PNG export to show at the chair. The lengths in `src/barber.js` are estimates read from the generated photos, and the sheet tells the barber the photos take priority.
 
 ## Run and verify
 
