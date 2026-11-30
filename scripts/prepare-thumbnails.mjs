@@ -1,7 +1,35 @@
-import fs from 'node:fs';
-import {execFileSync} from 'node:child_process';
+import fs from 'node:fs/promises';
+import {chromium} from '@playwright/test';
+import {createServer} from 'vite';
 import {hairstyles} from '../src/catalog.js';
-fs.mkdirSync('public/assets/thumbs',{recursive:true});
-let prepared=0;
-for(const hair of hairstyles){const src=hair.id==='natural'?'public/assets/original.jpg':`public/assets/real/${hair.id}.jpg`,dest=`public/assets/thumbs/${hair.id}.jpg`;if(!fs.existsSync(src))continue;if(fs.existsSync(dest)&&fs.statSync(dest).mtimeMs>=fs.statSync(src).mtimeMs)continue;execFileSync('sips',['-s','format','jpeg','-s','formatOptions','77','-Z','300',src,'--out',dest],{stdio:'ignore'});prepared++;}
-console.log(`Prepared ${prepared} photographic thumbnails.`);
+
+const browser = await chromium.launch(process.env.STYLE_TEST_BROWSER
+  ? {executablePath: process.env.STYLE_TEST_BROWSER}
+  : {channel: 'chrome'});
+const server = await createServer({server: {host: '127.0.0.1', port: 0}, logLevel: 'error'});
+try {
+  await server.listen();
+  const page = await browser.newPage();
+  await page.goto(server.resolvedUrls.local[0]);
+  await fs.mkdir('public/assets/thumbs', {recursive: true});
+  for (const hair of hairstyles) {
+    const jpeg = await page.evaluate(async hair => {
+      const {drawRealPreview} = await import('/src/real-preview.js');
+      const portrait = document.createElement('canvas');
+      portrait.width = 800;
+      portrait.height = 1000;
+      await drawRealPreview(portrait, {hair, color: '#262523', glasses: {family: 'none'}});
+      const thumb = document.createElement('canvas');
+      thumb.width = 240;
+      thumb.height = 300;
+      const ctx = thumb.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(portrait, 0, 0, thumb.width, thumb.height);
+      return thumb.toDataURL('image/jpeg', 0.84).split(',')[1];
+    }, hair);
+    await fs.writeFile(`public/assets/thumbs/${hair.id}.jpg`, Buffer.from(jpeg, 'base64'));
+  }
+} finally {
+  await server.close();
+  await browser.close();
+}

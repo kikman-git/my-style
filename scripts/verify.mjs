@@ -7,6 +7,48 @@ const page=await browser.newPage({viewport:{width:1440,height:1100}}),errors=[];
 page.on('pageerror',e=>errors.push(e.message));
 await page.goto(process.env.STYLE_TEST_URL||'http://localhost:5173/');
 await page.locator('#model-loading').waitFor({state:'hidden'});
+const original = await page.evaluateHandle(async () => {
+ const image = new Image();
+ image.src = '/assets/original.jpg';
+ await image.decode();
+ const canvas = document.createElement('canvas');
+ canvas.width = 800;
+ canvas.height = 1000;
+ const ctx = canvas.getContext('2d');
+ ctx.drawImage(image, 0, 0, 800, 1000);
+ return ctx.getImageData(0, 0, 800, 1000).data;
+});
+assert.ok(await page.evaluate(expected => {
+ const pixels = document.querySelector('#portrait').getContext('2d').getImageData(0, 0, 800, 1000).data;
+ return pixels.every((value, i) => value === expected[i]);
+}, original), 'The fitting room should open on the unaltered source photo');
+await page.locator('#suggested-cut').click();
+await page.locator('#model-loading').waitFor({state:'hidden'});
+assert.equal(await page.locator('#hair-list [aria-pressed="true"]').getAttribute('data-id'), 'korean-curtains');
+assert.equal(await page.locator('#glasses-list [aria-pressed="true"]').getAttribute('data-id'), 'rectangle-black');
+await page.locator('#glasses-list [data-id="none"]').click();
+const styleIds = await page.locator('#hair-list [data-id]').evaluateAll(cards => cards.map(card => card.dataset.id));
+for (const id of styleIds) {
+ await page.locator(`#hair-list [data-id="${id}"]`).click();
+ await page.locator('#model-loading').waitFor({state:'hidden'});
+ const {preserved, changedHair} = await page.evaluate(expected => {
+  const pixels = document.querySelector('#portrait').getContext('2d').getImageData(0, 0, 800, 1000).data;
+  const same = (x, y, w, h) => {
+   for (let row = y; row < y + h; row++) {
+    for (let i = (row * 800 + x) * 4; i < (row * 800 + x + w) * 4; i++) {
+     if (expected[i] !== pixels[i]) return false;
+    }
+   }
+   return true;
+  };
+  const preserved = [[290, 435, 250, 170], [335, 605, 155, 65], [400, 705, 70, 80], [400, 900, 50, 40], [20, 520, 40, 50]]
+   .every(rect => same(...rect));
+  return {preserved, changedHair: !same(285, 130, 240, 120)};
+ }, original);
+ assert.ok(preserved, `${id} should preserve the original cheeks, smile, chin, neck, shirt and background`);
+ assert.equal(changedHair, id !== 'natural', `${id} should render its selected hair`);
+}
+await original.dispose();
 assert.match(await page.locator('#preview-mode-label').textContent(),/ORIGINAL SMILING FACE/,'The app should open with the original smiling face');await page.locator('#glasses-list [data-id="none"]').click();await page.locator('#hair-list [data-id="natural"]').click();await page.locator('#model-loading').waitFor({state:'hidden'});
 assert.equal(await page.locator('#hair-list .style-card').count(),59);
 for(const angle of ['front','side','back']){assert.ok(await page.locator(`[data-angle="${angle}"]`).isVisible(),`${angle} control must be visible on first load`);assert.ok(await page.locator(`[data-angle="${angle}"]`).isEnabled(),`${angle} must work with the original hairstyle`);}

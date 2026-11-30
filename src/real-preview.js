@@ -19,9 +19,6 @@ function clearLensInterior(ctx,w,h,cx){
  ctx.save();ctx.globalCompositeOperation='destination-out';ctx.fillStyle='#000';ctx.beginPath();hull.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill();ctx.restore();return hull;
 }
 function makeCanvas(width=800,height=1000){const c=document.createElement('canvas');c.width=width;c.height=height;return c;}
-function faceMask(){
- const c=makeCanvas(),x=c.getContext('2d');x.filter='blur(5px)';x.fillStyle='white';x.beginPath();x.moveTo(281,329);x.bezierCurveTo(370,319,480,332,574,372);x.bezierCurveTo(612,427,620,476,614,535);x.bezierCurveTo(606,621,563,691,499,724);x.bezierCurveTo(441,754,391,738,342,704);x.bezierCurveTo(272,656,234,588,232,518);x.bezierCurveTo(229,437,247,364,281,329);x.fill();return c;
-}
 function gradients(ctx){const pixels=ctx.getImageData(0,0,160,200).data,out=new Float32Array(160*200);for(let y=1;y<199;y++)for(let x=1;x<159;x++){const k=y*160+x,lum=i=>(pixels[i*4]+pixels[i*4+1]*2+pixels[i*4+2])/4;out[k]=Math.abs(lum(k+1)-lum(k-1))+Math.abs(lum(k+160)-lum(k-160));}return out;}
 function alignToOriginal(original,edited){
  const a=makeCanvas(160,200),b=makeCanvas(160,200),ac=a.getContext('2d',{willReadFrequently:true}),bc=b.getContext('2d',{willReadFrequently:true});ac.drawImage(original,0,0,160,200);bc.drawImage(edited,0,0,160,200);
@@ -30,29 +27,102 @@ function alignToOriginal(original,edited){
  for(let si=-5;si<=5;si++){const scale=1+si*.01;for(let dy=-5;dy<=5;dy++)for(let dx=-5;dx<=5;dx++){let dot=0,aa=0,bb=0;for(const[x,y,v]of samples){const bx=Math.round((x-80-dx)/scale+80),by=Math.round((y-100-dy)/scale+100),w=gb[by*160+bx]||0;dot+=v*w;aa+=v*v;bb+=w*w;}const score=dot/Math.sqrt(aa*bb||1)-Math.abs(si)*.0002;if(score>best.score)best={score,scale,dx:dx*5,dy:dy*5};}}
  return best;
 }
-async function preservedPhoto(hair){
- if(photoCache.has(hair.id))return photoCache.get(hair.id);
- if(photoCache.size>8)photoCache.delete(photoCache.keys().next().value);
- const result=(async()=>{
-  const original=await loadImage('/assets/original.jpg'),c=makeCanvas(),ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(original,0,0,800,1000);if(hair.id==='natural')return c;
-  const edited=await loadImage(`/assets/real/${hair.id}.jpg`),alignment=alignToOriginal(original,edited);ctx.save();ctx.translate(400+alignment.dx,500+alignment.dy);ctx.scale(alignment.scale,alignment.scale);ctx.drawImage(edited,-400,-500,800,1000);ctx.restore();
-  const originalCanvas=makeCanvas(),oc=originalCanvas.getContext('2d',{willReadFrequently:true});oc.drawImage(original,0,0,800,1000);
-  const samples=[[350,500],[480,540],[425,610]],offset=[0,0,0];
-  samples.forEach(([x,y])=>{const a=oc.getImageData(x,y,12,12).data,b=ctx.getImageData(x,y,12,12).data;for(let i=0;i<a.length;i+=4)for(let k=0;k<3;k++)offset[k]+=(a[i+k]-b[i+k])/(samples.length*144);});
-  const pixels=ctx.getImageData(0,0,800,1000);for(let i=0;i<pixels.data.length;i+=4)for(let k=0;k<3;k++)pixels.data[i+k]+=Math.max(-24,Math.min(24,offset[k]));ctx.putImageData(pixels,0,0);
-  oc.globalCompositeOperation='destination-in';oc.drawImage(faceMask(),0,0);ctx.drawImage(originalCanvas,0,0);return c;
- })();photoCache.set(hair.id,result);try{return await result;}catch(e){photoCache.delete(hair.id);throw e;}
+function portraitPixels(image, alignment = {scale: 1, dx: 0, dy: 0}) {
+ const canvas = makeCanvas();
+ const ctx = canvas.getContext('2d', {willReadFrequently: true});
+ ctx.translate(400 + alignment.dx, 500 + alignment.dy);
+ ctx.scale(alignment.scale, alignment.scale);
+ ctx.drawImage(image, -400, -500, 800, 1000);
+ return ctx.getImageData(0, 0, 800, 1000);
 }
-function recolorHair(canvas,color,hair){
- if(color==='#262523'||hair.family==='bald'||hair.family==='natural')return canvas;
- const c=makeCanvas(),ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(canvas,0,0);const protectedFace=faceMask().getContext('2d').getImageData(0,0,800,1000).data;const data=ctx.getImageData(0,0,800,1000),p=data.data,hex=color.slice(1),target=[parseInt(hex.slice(0,2),16),parseInt(hex.slice(2,4),16),parseInt(hex.slice(4,6),16)];
- for(let y=35;y<570;y++)for(let x=155;x<665;x++){
-  const i=(y*800+x)*4;if(protectedFace[i+3]>5)continue;const r=p[i],g=p[i+1],b=p[i+2],lum=(r+g+b)/3;
-  const inCrown=((x-425)/230)**2+((y-235)/210)**2<1;
-  const isTemple=y>280&&((x<260&&x>197)||(x>590&&x<640));
-  if((inCrown||isTemple)&&lum<100&&Math.max(r,g,b)-Math.min(r,g,b)<35){const strength=Math.min(1,(105-lum)/40);for(let k=0;k<3;k++){const value=target[k]*.75+lum*.65;p[i+k]=p[i+k]*(1-strength)+value*strength;}}
+
+function sampleTone(pixels, areas) {
+ const values = [[], [], []];
+ for (const [cx, cy] of areas) {
+  for (let y = cy - 8; y <= cy + 8; y += 2) {
+   for (let x = cx - 8; x <= cx + 8; x += 2) {
+    const index = (y * 800 + x) * 4;
+    values.forEach((channel, k) => channel.push(pixels[index + k]));
+   }
+  }
  }
- ctx.putImageData(data,0,0);return c;
+ return values.map(channel => channel.sort((a, b) => a - b)[Math.floor(channel.length / 2)]);
+}
+
+async function composeHair(hair) {
+ const original = await loadImage('/assets/original.jpg');
+ const canvas = makeCanvas();
+ const ctx = canvas.getContext('2d', {willReadFrequently: true});
+ ctx.drawImage(original, 0, 0, 800, 1000);
+ if (hair.id === 'natural') return {canvas};
+
+ const [edited, originalMask, styleMask] = await Promise.all([
+  loadImage(`/assets/real/${hair.id}.jpg`),
+  loadImage('/assets/hair-masks/natural.png'),
+  loadImage(`/assets/hair-masks/${hair.id}.png`),
+ ]);
+ const alignment = alignToOriginal(original, edited);
+ const edit = portraitPixels(edited, alignment).data;
+ const oldHair = portraitPixels(originalMask).data;
+ const newHair = portraitPixels(styleMask, alignment).data;
+ const output = ctx.getImageData(0, 0, 800, 1000);
+ const pixels = output.data;
+ const coverage = new Uint8Array(canvas.width * canvas.height);
+
+ // Shirt shadows and cheek highlights anchor the faded edits to the original exposure.
+ const shadows = [[250, 900], [530, 920]], highlights = [[327, 471], [521, 494]];
+ const sourceDark = sampleTone(edit, shadows), sourceLight = sampleTone(edit, highlights);
+ const targetDark = sampleTone(pixels, shadows), targetLight = sampleTone(pixels, highlights);
+ const gain = targetDark.map((v, k) =>
+  Math.max(0.65, Math.min(1.8, (targetLight[k] - v) / Math.max(1, sourceLight[k] - sourceDark[k])))
+ );
+ for (let p = 0; p < coverage.length; p++) {
+  const i = p * 4;
+  // Removing old hair can expose scalp or background outside the new silhouette.
+  const blend = Math.max(oldHair[i], newHair[i]) / 255;
+  if (!blend) continue;
+  coverage[p] = newHair[i + 1];
+  for (let k = 0; k < 3; k++) {
+   const matched = (edit[i + k] - sourceDark[k]) * gain[k] + targetDark[k];
+   pixels[i + k] += blend * (matched - pixels[i + k]);
+  }
+ }
+ ctx.putImageData(output, 0, 0);
+ return {canvas, coverage};
+}
+
+async function preservedPhoto(hair) {
+ if (!photoCache.has(hair.id)) {
+  if (photoCache.size >= 8) photoCache.delete(photoCache.keys().next().value);
+  photoCache.set(hair.id, composeHair(hair));
+ }
+ const pending = photoCache.get(hair.id);
+ try {
+  return await pending;
+ } catch (error) {
+  if (photoCache.get(hair.id) === pending) photoCache.delete(hair.id);
+  throw error;
+ }
+}
+
+function recolorHair({canvas, coverage}, color, hair) {
+ if (!coverage || color === '#262523' || hair.family === 'bald') return canvas;
+ const result = makeCanvas();
+ const ctx = result.getContext('2d', {willReadFrequently: true});
+ ctx.drawImage(canvas, 0, 0);
+ const image = ctx.getImageData(0, 0, result.width, result.height);
+ const pixels = image.data;
+ const target = [1, 3, 5].map(start => parseInt(color.slice(start, start + 2), 16));
+ for (let p = 0; p < coverage.length; p++) {
+  if (!coverage[p]) continue;
+  const i = p * 4, strength = coverage[p] / 255;
+  const light = (pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3;
+  for (let k = 0; k < 3; k++) {
+   pixels[i + k] += strength * (target[k] * 0.75 + light * 0.65 - pixels[i + k]);
+  }
+ }
+ ctx.putImageData(image, 0, 0);
+ return result;
 }
 async function photoFrame(item){
  const key=`${item.family}-${item.finish}`;if(frameCache.has(key))return frameCache.get(key);
@@ -95,7 +165,7 @@ async function profileEyewear(ctx,state,reference,image) {
 
 export async function drawRealPreview(canvas,state,photo){
  const c=makeCanvas(),ctx=c.getContext('2d');
- if(state.hasCustomPhoto){const ratio=Math.max(800/photo.width,1000/photo.height);ctx.drawImage(photo,(800-photo.width*ratio)/2,(1000-photo.height*ratio)/2,photo.width*ratio,photo.height*ratio);}else{const base=state.original?await preservedPhoto({id:'natural'}):await preservedPhoto(state.hair);ctx.drawImage(state.original?base:recolorHair(base,state.color,state.hair),0,0);}
+ if(state.hasCustomPhoto){const ratio=Math.max(800/photo.width,1000/photo.height);ctx.drawImage(photo,(800-photo.width*ratio)/2,(1000-photo.height*ratio)/2,photo.width*ratio,photo.height*ratio);}else{const base=state.original?await preservedPhoto({id:'natural'}):await preservedPhoto(state.hair);ctx.drawImage(state.original?base.canvas:recolorHair(base,state.color,state.hair),0,0);}
  if(!state.original&&state.glasses.family!=='none'){
   const frame=await photoFrame(state.glasses),w=320*state.glassesScale,h=w*frame.height/frame.width;
   frontTemples(ctx,frame,state,w,h);

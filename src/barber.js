@@ -11,6 +11,7 @@ const P={
  part64:['6:4で分ける','soft side part, about 6:4'],
  nopart:['分け目なし','no parting'],
  curtain:['左右に分けて外へ流す','parted and flowing out to both sides'],
+ framefringe:['自然に流したときに毛先がメガネの上縁のすぐ上にくる長さ','let the fringe fall just above the top rim of my glasses when swept into place'],
  curlin:['毛先を内側へカーブさせる（コンマ）','ends curving inward (comma shape)'],
  nofringe:['前髪は作らない','no separate fringe'],
  highforehead:['生え際から2〜3cmの短さ','very short, 2–3 cm below the hairline'],
@@ -39,6 +40,8 @@ const P={
  trimonly:['毛先をそろえるだけ','only even up the ends'],
  shave:['全体を0mm（スキン）に。可能ならカミソリで仕上げ','0 mm all over; razor finish if possible'],
  scissors:['ハサミで切る','scissor cut'],
+ curtainsides:['サイドの上部は3〜4cm残し、耳のすぐ上は1.5〜2cmになるようにハサミで自然につなげる','leave 3–4 cm on the upper sides and taper gently with scissors to 1.5–2 cm just above the ears'],
+ templelength:['こめかみは後ろに流せる長さを残す','keep enough length at the temples for the top to sweep back naturally'],
  softtb:['内側はハサミで短くして、上の髪を自然にかぶせる','short underneath by scissors, top hair laid over naturally'],
  overear:['かぶせる髪は耳の上までの長さ','the top hair hangs to the top of the ears'],
  lowtaper:['ローテーパー（耳まわりと襟足だけ短くぼかす）','low taper: only around the ears and nape goes short'],
@@ -89,11 +92,11 @@ const P={
 
 const ZONES=[['前髪','Fringe'],['トップ','Top'],['サイド','Sides'],['もみあげ','Sideburns'],['襟足','Nape'],['量・質感','Thinning & texture'],['パーマ','Perm']];
 
-// Read off each style's front, side and back photos. Bare numbers are cm, cN clipper mm, tbN two-block mm, bN the bottom guard.
+// Bare numbers are cm, cN clipper mm, tbN two-block mm, bN the bottom guard.
 const SPECS={
  natural:['今の髪型のまま整える','center curtain','keep','scissors earout','burnnat','napenat','thinlow','permno'],
  curtains:['センターパート','center curtain eye','9-10 heavy','scissors 4 eartip','burnnat','napenat 2-3 napetaper','thinlow smooth','permno'],
- 'korean-curtains':['韓国風センターパート','center curtain brow wispy','8-9 layerlight','scissors 3-4 earout','burnnat','napenat 3','thinmid airy','permopt'],
+ 'korean-curtains':['韓国風センターパート（自然な6:4分け）','part64 curtain framefringe wispy','8-9 layerlight','curtainsides templelength','burnnat','napenat 3','thinmid airy','permopt'],
  'long-curtains':['ロングのセンターパート','center curtain cheek','11-12 layerlight','scissors 5-6 eartip','burnlong','napenat 5 napewispy','thinlow wavy','permopt'],
  comma:['コンマヘア','part64 curlin brow','7-8 layer','scissors 3 earout','burnnat','napenat 2-3 napetaper','thinmid piece','permopt'],
  'double-comma':['コンマヘア（センターパート・左右とも）','center curlin brow','8-9 heavy','scissors 3-4 earout','burnnat','napenat 2-3 napetaper','thinlow smooth','permopt'],
@@ -169,13 +172,14 @@ const sentence=text=>text[0].toUpperCase()+text.slice(1);
 
 export function barberSheet(hair){
  const spec=SPECS[hair.id];if(!spec)return null;
+ const fittedCurtains = hair.id === 'korean-curtains';
  const [name,...zones]=spec,tokens=zones.map(zone=>zone?zone.split(' '):[]),all=tokens.flat(),has=(...keys)=>keys.some(key=>all.includes(key));
  const rows=ZONES.map((label,i)=>{const parts=tokens[i].map(phrase);return parts.length?{label,ja:parts.map(p=>p[0]).join('、'),en:sentence(parts.map(p=>p[1]).join(', '))}:null;}).filter(Boolean);
  const shaved=has('shave'),fade=has('lowfade','midfade','highfade'),clippers=fade||shaved||has('lowtaper')||all.some(token=>/^(c|tb|b)[\d.]/.test(token)),perm=has('permwave','permcurl','permspiral');
  const longest=i=>Math.max(0,...tokens[i].filter(token=>/^[\d.]+(-[\d.]+)?$/.test(token)).map(token=>Number(token.split('-').pop())));
  const gaps=[['top',longest(1)-NOW.top],['sides',longest(2)-NOW.sides],['nape',longest(4)-NOW.nape]].filter(([,gap])=>gap>=3),growing=gaps.length>0;
  const ng=shaved?[]:[
-  ['shorter','写真より短くしないでください','Don’t cut shorter than the photos'],
+  !fittedCurtains&&['shorter','写真より短くしないでください','Don’t cut shorter than the photos'],
   !clippers&&['clippers','バリカンは使わないでください（ハサミのみ）','No clippers, scissors only'],
   clippers&&!has('highfade')&&['height','刈り上げを指定より高くしないでください','Don’t take the clippered area higher than specified'],
   has('thinlow','nothin')&&['thin','すきすぎないでください','Don’t over-thin'],
@@ -184,8 +188,10 @@ export function barberSheet(hair){
   has('napenat','napelong')&&['nape','襟足を刈り上げないでください','Don’t clipper the nape']
  ].filter(Boolean).map(([id,ja,en])=>({id,ja,en}));
  const asks=shaved?[['頭の形や肌の状態で気になる点があれば、剃る前に教えてください。','If anything about my head shape or skin is a concern, please tell me before shaving.']]:[
-  ['写真は私の顔にAIで髪型を合成したイメージです。長さとシルエットをこの写真に近づけてください。','The photos are AI renderings of this cut on my own face. Please match their length and silhouette.'],
-  ['数字は目安です。写真と違う場合は写真を優先してください。','The numbers are guides. Where they disagree with the photos, follow the photos.'],
+  fittedCurtains
+   ? ['写真はAIで作った仕上がりのイメージです。全体の形は写真を参考に、前髪と耳まわりは今のメガネに合わせてください。','The AI photos show the overall shape. Please fit the fringe and the hair around my ears to the glasses I’m wearing today.']
+   : ['写真は私の顔にAIで髪型を合成したイメージです。長さとシルエットをこの写真に近づけてください。','The photos are AI renderings of this cut on my own face. Please match their length and silhouette.'],
+  !fittedCurtains&&['数字は目安です。写真と違う場合は写真を優先してください。','The numbers are guides. Where they disagree with the photos, follow the photos.'],
   ['私の髪質や生えぐせで難しいところがあれば、切る前に教えてください。','If my hair type or growth pattern makes any part difficult, please tell me before cutting.'],
   ['迷ったら長めに残して、短くする前に一度鏡で確認させてください。','When in doubt, leave it longer and let me check in the mirror before going shorter.'],
   growing&&['長さが足りない部分は切らずに残してください（伸ばしている途中です）。','Where my hair isn’t long enough yet, please leave it uncut; I’m growing it out.'],
@@ -199,7 +205,10 @@ export function barberSheet(hair){
   fade&&'Fades are barbershop work. A バーバー or 理容室 usually does them better than a 美容室.',
   shaved&&'A razor finish needs a 理容室 (barber). Salons usually only clipper to 0 mm.'
  ].filter(Boolean);
- return {name,english:hair.name,greeting:['本日はこの髪型でお願いします。','This is the cut I’d like today.'],rows,ng,asks,tips};
+ const greeting = fittedCurtains
+  ? ['仕上げに今のメガネをかけて確認したいです。耳の上で髪がつるに乗って膨らむところだけ、軽く整えてください。','At the end, please let me put my glasses on. Lightly trim any hair that bunches over the arms above my ears.']
+  : ['本日はこの髪型でお願いします。','This is the cut I’d like today.'];
+ return {name,english:hair.name,greeting,rows,ng,asks,tips};
 }
 
 export function drawSheetImage(sheet,photos){
